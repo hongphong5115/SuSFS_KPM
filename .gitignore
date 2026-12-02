@@ -1,0 +1,8 @@
+*.kpm
+*.o
+*.ko
+*.bin
+build/
+out/
+__pycache__/
+.DS_Store
