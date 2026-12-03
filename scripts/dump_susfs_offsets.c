@@ -12,6 +12,7 @@
 #include <linux/key-type.h>
 #include <linux/lsm_audit.h>
 #include <linux/cred.h>
+#include <linux/fs_struct.h>
 
 #define EMIT(name, val) \
     const unsigned long __off_##name __attribute__((used, section(".offsets"))) = (val)
@@ -109,3 +110,8 @@ EMIT(kstatfs_ftype, offsetof(struct kstatfs, f_type));
 EMIT(kstatfs_ffrsize, offsetof(struct kstatfs, f_frsize));
 EMIT(kstatfs_fbsize, offsetof(struct kstatfs, f_bsize));
 EMIT(task_usage, offsetof(struct task_struct, usage));
+EMIT(task_fs, offsetof(struct task_struct, fs));
+EMIT(fs_lock, offsetof(struct fs_struct, lock));
+EMIT(fs_pwd, offsetof(struct fs_struct, pwd));
+EMIT(filename_name, offsetof(struct filename, name));
+EMIT(filename_uptr, offsetof(struct filename, uptr));

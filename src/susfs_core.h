@@ -76,6 +76,12 @@ extern int security_context_str_to_sid(void *state, const char *scontext, u32 *o
 extern int vfs_statfs(const void *path, void *buf);
 extern unsigned long __arch_copy_from_user(void *to, const void __user *from, unsigned long n);
 extern unsigned long __arch_copy_to_user(void __user *to, const void *from, unsigned long n);
+extern void putname(void *name);
+extern void *fget_raw(unsigned int fd);
+extern void fput(void *file);
+extern void path_get(const void *path);
+extern void _raw_spin_lock(void *lock);
+extern void _raw_spin_unlock(void *lock);
 
 /* Inline byte / string helpers (independent of kernel exported symbols / compiler builtins) */
 static inline void *susfs_memcpy(void *dst, const void *src, size_t n)
@@ -320,6 +326,25 @@ static inline void *cad_sad_ptr(const void *cad)
     return *OFF_PTR(cad, SUSFS_OFF_CAD_SELINUX_AUDIT_DATA, void *);
 }
 
+static inline void *susfs_current_task(void)
+{
+    void *t;
+    __asm__ volatile("mrs %0, sp_el0" : "=r"(t));
+    return t;
+}
+
+static inline const char *filename_name_ptr(const void *fn)
+{
+    return *OFF_PTR(fn, SUSFS_OFF_FILENAME_NAME, const char *);
+}
+
+static inline const void *filename_uptr_val(const void *fn)
+{
+    return *OFF_PTR(fn, SUSFS_OFF_FILENAME_UPTR, const void *);
+}
+
+#define SUSFS_IS_ERR_PTR(p) ((unsigned long)(p) > (unsigned long)-4096UL)
+
 /* Kernel struct raw buffers aligned for opaque calls */
 typedef struct {
     uint8_t bytes[40];
@@ -380,5 +405,10 @@ int susfs_feat_priority_uid_init(uint32_t *hooked_mask);
 void susfs_feat_priority_uid_exit(uint32_t hooked_mask);
 int susfs_feat_priority_uid_cmd(uint32_t cmd, void __user *uptr, uint32_t ulen);
 void susfs_feat_priority_uid_status(struct susfs_status_resp *resp);
+
+int susfs_feat_path_init(uint32_t *hooked_mask);
+void susfs_feat_path_exit(uint32_t hooked_mask);
+int susfs_feat_path_cmd(uint32_t cmd, void __user *uptr, uint32_t ulen);
+void susfs_feat_path_status(struct susfs_status_resp *resp);
 
 #endif /* _SUSFS_CORE_H_ */

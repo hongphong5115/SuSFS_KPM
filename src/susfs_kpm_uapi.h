@@ -22,6 +22,7 @@
 #define SUSFS_MAX_SYM_RULES 32
 #define SUSFS_MAX_AVC_DOMAINS 16
 #define SUSFS_MAX_PRIORITY_EXTRA_UIDS 64
+#define SUSFS_MAX_PATH_RULES 64
 
 #define SUSFS_UID_FILTER_MIN 10000U
 #define SUSFS_UID_FILTER_MAX 19999U
@@ -37,14 +38,15 @@ enum susfs_feature_bit {
     SUSFS_FEAT_HIDE_SYMBOLS = (1U << 5),
     SUSFS_FEAT_AVC_SPOOF    = (1U << 6),
     SUSFS_FEAT_PRIORITY_UID = (1U << 7),
-    SUSFS_FEAT_ALL_MASK     = 0xFFU,
+    SUSFS_FEAT_PATH         = (1U << 8),
+    SUSFS_FEAT_ALL_MASK     = 0x1FFU,
 };
 
-/* RMX3370 safe preset: HIDE_SYMBOLS + AVC_SPOOF + CMDLINE active, rules-based subsystems ready, UNAME off */
+/* RMX3370 safe preset: HIDE_SYMBOLS + AVC_SPOOF + CMDLINE + PATH active, UNAME off */
 #define SUSFS_FEAT_DEFAULT_MASK \
     (SUSFS_FEAT_MOUNT | SUSFS_FEAT_KSTAT | SUSFS_FEAT_MAP | \
      SUSFS_FEAT_CMDLINE | SUSFS_FEAT_HIDE_SYMBOLS | \
-     SUSFS_FEAT_AVC_SPOOF | SUSFS_FEAT_PRIORITY_UID)
+     SUSFS_FEAT_AVC_SPOOF | SUSFS_FEAT_PRIORITY_UID | SUSFS_FEAT_PATH)
 
 enum susfs_uid_mode {
     SUSFS_UID_MODE_NON_SU_APP   = 0, /* (uid % 100000) >= 10000 && !is_su_allow_uid(uid) */
@@ -72,6 +74,10 @@ enum susfs_cmd {
     SUSFS_CMD_CLEAR_HIDE_SYMS,
     SUSFS_CMD_SET_AVC_SPOOF,
     SUSFS_CMD_GET_PRIORITY_UIDS,
+    SUSFS_CMD_ADD_SUS_PATH,
+    SUSFS_CMD_DEL_SUS_PATH,
+    SUSFS_CMD_CLEAR_SUS_PATHS,
+    SUSFS_CMD_GET_SUS_PATHS,
 };
 
 /* Kstat spoof flags matching upstream SuSFS */
@@ -124,6 +130,7 @@ struct susfs_status_resp {
     char     uname_version[SUSFS_UTS_MAX];
     char     avc_target_ctx[SUSFS_AVC_CTX_MAX];
     char     cmdline_preview[256];
+    uint32_t path_rule_count;
 };
 
 struct susfs_feature_mask_req {
@@ -197,6 +204,15 @@ struct susfs_avc_spoof_req {
     uint32_t add_domain; /* 1 = add sensitive_ctx, 0 = only update target_ctx/reset */
     char     target_ctx[SUSFS_AVC_CTX_MAX];
     char     sensitive_ctx[SUSFS_AVC_CTX_MAX];
+};
+
+struct susfs_path_rule_req {
+    char pathname[SUSFS_MAX_PATH_LEN];
+};
+
+struct susfs_path_list_resp {
+    uint32_t count;
+    char     paths[SUSFS_MAX_PATH_RULES][SUSFS_MAX_PATH_LEN];
 };
 
 #endif /* _SUSFS_KPM_UAPI_H_ */

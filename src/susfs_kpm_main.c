@@ -4,7 +4,7 @@
 extern int __susfs_resolve_all_symbols(void);
 
 KPM_NAME("SuSFS");
-KPM_VERSION("1.1");
+KPM_VERSION("1.2");
 KPM_LICENSE("GPL v2");
 KPM_AUTHOR("Antigravity, hongphong5115");
 KPM_DESCRIPTION("SuSFS rebuild for KPM.");
@@ -105,6 +105,7 @@ static int dispatch_ioctl(struct susfs_kpm_ioctl *req)
         susfs_feat_cmdline_uname_status(&resp);
         susfs_feat_kallsyms_avc_status(&resp);
         susfs_feat_priority_uid_status(&resp);
+        susfs_feat_path_status(&resp);
         return susfs_copy_to_user((void __user *)(uintptr_t)req->data_ptr, &resp, sizeof(resp));
     }
     case SUSFS_CMD_SET_FEATURE_MASK: {
@@ -160,6 +161,11 @@ static int dispatch_ioctl(struct susfs_kpm_ioctl *req)
     case SUSFS_CMD_CLEAR_HIDE_SYMS:
     case SUSFS_CMD_SET_AVC_SPOOF:
         return susfs_feat_kallsyms_avc_cmd(req->cmd, (const void __user *)(uintptr_t)req->data_ptr, req->data_len);
+    case SUSFS_CMD_ADD_SUS_PATH:
+    case SUSFS_CMD_DEL_SUS_PATH:
+    case SUSFS_CMD_CLEAR_SUS_PATHS:
+    case SUSFS_CMD_GET_SUS_PATHS:
+        return susfs_feat_path_cmd(req->cmd, (void __user *)(uintptr_t)req->data_ptr, req->data_len);
     default:
         return -EINVAL;
     }
@@ -225,6 +231,7 @@ static int parse_feat_bit(const char *name, uint32_t *out_bit)
     else if (!susfs_strcmp(name, "symbols")) *out_bit = SUSFS_FEAT_HIDE_SYMBOLS;
     else if (!susfs_strcmp(name, "avc")) *out_bit = SUSFS_FEAT_AVC_SPOOF;
     else if (!susfs_strcmp(name, "priority")) *out_bit = SUSFS_FEAT_PRIORITY_UID;
+    else if (!susfs_strcmp(name, "path")) *out_bit = SUSFS_FEAT_PATH;
     else if (!susfs_strcmp(name, "all")) *out_bit = SUSFS_FEAT_ALL_MASK;
     else return -EINVAL;
     return 0;
@@ -276,7 +283,7 @@ static long susfs_kpm_ctl0(const char *ctl_args, char *__user out_msg, int outle
         }
     }
 
-    pos = append_str(msg, pos, sizeof(msg), "susfs_kpm v1.0.0 feat=");
+    pos = append_str(msg, pos, sizeof(msg), "susfs_kpm v1.2 feat=");
     pos = append_hex32(msg, pos, sizeof(msg), READ_ONCE(g_feature_mask));
     pos = append_str(msg, pos, sizeof(msg), " hooked=");
     pos = append_hex32(msg, pos, sizeof(msg), READ_ONCE(g_hooked_mask));
@@ -340,6 +347,10 @@ static long susfs_kpm_init(const char *args, const char *event, void *reserved)
     if (rc)
         printk(SUSFS_TAG "priority_uid init warn=%d\n", rc);
 
+    rc = susfs_feat_path_init(&g_hooked_mask);
+    if (rc)
+        printk(SUSFS_TAG "sus_path init warn=%d\n", rc);
+
     setup_key_type();
     rc = register_key_type(g_key_type_buf);
     if (rc) {
@@ -352,6 +363,7 @@ static long susfs_kpm_init(const char *args, const char *event, void *reserved)
     return 0;
 
 err_unhook:
+    susfs_feat_path_exit(g_hooked_mask);
     susfs_feat_priority_uid_exit(g_hooked_mask);
     susfs_feat_kallsyms_avc_exit(g_hooked_mask);
     susfs_feat_maps_exit(g_hooked_mask);
@@ -372,6 +384,7 @@ static long susfs_kpm_exit(void *reserved)
         g_key_type_registered = false;
     }
 
+    susfs_feat_path_exit(hooked);
     susfs_feat_priority_uid_exit(hooked);
     susfs_feat_kallsyms_avc_exit(hooked);
     susfs_feat_maps_exit(hooked);

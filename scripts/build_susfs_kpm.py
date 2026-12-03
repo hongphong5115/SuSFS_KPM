@@ -179,6 +179,11 @@ def extract_offsets():
         "mm_mmap_sem": 0x68,
         "cad_selinux_audit_data": 0x18,
         "task_usage": 0x68,
+        "task_fs": 0x818,
+        "fs_lock": 0x4,
+        "fs_pwd": 0x28,
+        "filename_name": 0x0,
+        "filename_uptr": 0x8,
     }
     for k, v in expected.items():
         assert offsets.get(k) == v, f"Offset mismatch for {k}: got {offsets.get(k)}, expected 0x{v:x}"

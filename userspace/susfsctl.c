@@ -243,6 +243,7 @@ static const struct feat_map_item g_feats[] = {
     { "symbols",  SUSFS_FEAT_HIDE_SYMBOLS },
     { "avc",      SUSFS_FEAT_AVC_SPOOF },
     { "priority", SUSFS_FEAT_PRIORITY_UID },
+    { "path",     SUSFS_FEAT_PATH },
 };
 
 static int parse_feat_arg(const char *s, uint32_t *out)
@@ -376,7 +377,7 @@ static int cmd_status(int json_mode)
         printf("{\"loaded\":true,\"abi_ver\":%u,\"kver\":%u,\"kpver\":%u,"
                "\"feature_mask\":%u,\"hooked_mask\":%u,\"uid_mode\":%u,"
                "\"mount_rule_count\":%u,\"kstat_rule_count\":%u,"
-               "\"map_rule_count\":%u,\"priority_uid_count\":%u,"
+               "\"map_rule_count\":%u,\"path_rule_count\":%u,\"priority_uid_count\":%u,"
                "\"hide_sym_count\":%u,\"avc_domain_count\":%u,"
                "\"cmdline_spoofed\":%u,\"uname_spoofed\":%u,"
                "\"s_show_addr\":\"0x%llx\",\"fd_seq_show_addr\":\"0x%llx\","
@@ -384,7 +385,7 @@ static int cmd_status(int json_mode)
                st.abi_ver, st.kver, st.kpver,
                st.feature_mask, st.hooked_mask, st.uid_mode,
                st.mount_rule_count, st.kstat_rule_count,
-               st.map_rule_count, st.priority_uid_count,
+               st.map_rule_count, st.path_rule_count, st.priority_uid_count,
                st.hide_sym_count, st.avc_domain_count,
                st.cmdline_spoofed, st.uname_spoofed,
                (unsigned long long)st.s_show_addr,
@@ -408,7 +409,7 @@ static int cmd_status(int json_mode)
     }
 
     printf("susfs_kpm ABI=%u kver=0x%x kpver=0x%x\n", st.abi_ver, st.kver, st.kpver);
-    printf("uid_mode=%s (%u) feature_mask=0x%02x hooked_mask=0x%02x\n",
+    printf("uid_mode=%s (%u) feature_mask=0x%03x hooked_mask=0x%03x\n",
            st.uid_mode == SUSFS_UID_MODE_EXCLUDE_ONLY ? "exclude" : "non_su",
            st.uid_mode, st.feature_mask, st.hooked_mask);
     printf("anchors: s_show=0x%llx fd_seq_show=0x%llx\n",
@@ -420,9 +421,10 @@ static int cmd_status(int json_mode)
                (st.feature_mask & g_feats[i].bit) ? "on " : "off",
                (st.hooked_mask & g_feats[i].bit) ? "yes" : "no");
     }
-    printf("rules: mount=%u kstat=%u map=%u priority_uids=%u hide_syms=%u avc_domains=%u\n",
+    printf("rules: mount=%u kstat=%u map=%u path=%u priority_uids=%u hide_syms=%u avc_domains=%u\n",
            st.mount_rule_count, st.kstat_rule_count, st.map_rule_count,
-           st.priority_uid_count, st.hide_sym_count, st.avc_domain_count);
+           st.path_rule_count, st.priority_uid_count, st.hide_sym_count,
+           st.avc_domain_count);
     printf("cmdline(%s): %s\n", st.cmdline_spoofed ? "spoofed" : "off", st.cmdline_preview);
     printf("uname(%s): release=\"%s\" version=\"%s\"\n",
            st.uname_spoofed ? "spoofed" : "off", st.uname_release, st.uname_version);
@@ -449,7 +451,7 @@ static int save_mutation(int argc, char **argv)
         memset(&st, 0, sizeof(st));
         if (susfs_call(SUSFS_CMD_GET_STATUS, &st, sizeof(st), 0) == 0) {
             char buf[64];
-            snprintf(buf, sizeof(buf), "feat set 0x%02x", st.feature_mask);
+            snprintf(buf, sizeof(buf), "feat set 0x%03x", st.feature_mask);
             lines_replace_singleton(&ll, "feat", buf);
         }
     } else if (!strcmp(argv[0], "cmdline") && argc >= 2) {
@@ -701,6 +703,31 @@ static int save_mutation(int argc, char **argv)
             snprintf(line, sizeof(line), "avc add");
             append_quoted_tok(line, sizeof(line), argv[2]);
             lines_push(&ll, line);
+        }
+    } else if (!strcmp(argv[0], "path") && argc >= 2) {
+        if (!strcmp(argv[1], "clear")) {
+            lines_remove_prefix(&ll, "path");
+        } else if ((!strcmp(argv[1], "add") || !strcmp(argv[1], "del")) && argc >= 3) {
+            size_t w = 0;
+            for (size_t i = 0; i < ll.count; i++) {
+                char copy[1024];
+                snprintf(copy, sizeof(copy), "%s", ll.items[i]);
+                char *toks[8];
+                int nt = tokenize_line(copy, toks, 8);
+                if (nt >= 3 && !strcmp(toks[0], "path") && !strcmp(toks[1], "add") &&
+                    !strcmp(toks[2], argv[2])) {
+                    free(ll.items[i]);
+                    continue;
+                }
+                ll.items[w++] = ll.items[i];
+            }
+            ll.count = w;
+            if (!strcmp(argv[1], "add")) {
+                char line[1024];
+                snprintf(line, sizeof(line), "path add");
+                append_quoted_tok(line, sizeof(line), argv[2]);
+                lines_push(&ll, line);
+            }
         }
     }
 
@@ -1097,6 +1124,65 @@ static int cmd_avc(int argc, char **argv)
     return susfs_call(SUSFS_CMD_SET_AVC_SPOOF, &req, sizeof(req), 0);
 }
 
+static int cmd_path(int argc, char **argv)
+{
+    if (argc < 1)
+        return -EINVAL;
+
+    if (!strcmp(argv[0], "clear"))
+        return susfs_call(SUSFS_CMD_CLEAR_SUS_PATHS, NULL, 0, 0);
+
+    if (!strcmp(argv[0], "list")) {
+        int json_mode = (argc >= 2 && !strcmp(argv[1], "--json"));
+        struct susfs_path_list_resp *resp = calloc(1, sizeof(*resp));
+        if (!resp)
+            return -ENOMEM;
+        int rc = susfs_call(SUSFS_CMD_GET_SUS_PATHS, resp, sizeof(*resp), 0);
+        if (rc < 0) {
+            free(resp);
+            if (json_mode) {
+                printf("{\"supported\":false,\"err\":%d,\"paths\":[]}\n", rc);
+                return 0;
+            }
+            return rc;
+        }
+        uint32_t cnt = resp->count;
+        if (cnt > SUSFS_MAX_PATH_RULES)
+            cnt = SUSFS_MAX_PATH_RULES;
+        if (json_mode) {
+            printf("{\"supported\":true,\"count\":%u,\"paths\":[", cnt);
+            for (uint32_t i = 0; i < cnt; i++) {
+                if (i)
+                    putchar(',');
+                print_json_str(resp->paths[i]);
+            }
+            puts("]}");
+        } else {
+            printf("sus_paths (%u):\n", cnt);
+            for (uint32_t i = 0; i < cnt; i++)
+                printf("  %s\n", resp->paths[i]);
+        }
+        free(resp);
+        return 0;
+    }
+
+    if (argc < 2)
+        return -EINVAL;
+
+    uint32_t cmd = 0;
+    if (!strcmp(argv[0], "add"))
+        cmd = SUSFS_CMD_ADD_SUS_PATH;
+    else if (!strcmp(argv[0], "del"))
+        cmd = SUSFS_CMD_DEL_SUS_PATH;
+    else
+        return -EINVAL;
+
+    struct susfs_path_rule_req req;
+    memset(&req, 0, sizeof(req));
+    snprintf(req.pathname, sizeof(req.pathname), "%s", argv[1]);
+    return susfs_call(cmd, &req, sizeof(req), 0);
+}
+
 static int cmd_conf(int argc, char **argv)
 {
     if (argc < 1)
@@ -1226,6 +1312,19 @@ static int cmd_conf(int argc, char **argv)
             first_map = 0;
         }
     }
+    fputs("],\"paths\":[", stdout);
+    int first_path = 1;
+    for (size_t i = 0; i < ll.count; i++) {
+        char copy[1024];
+        snprintf(copy, sizeof(copy), "%s", ll.items[i]);
+        char *toks[8];
+        int nt = tokenize_line(copy, toks, 8);
+        if (nt >= 3 && !strcmp(toks[0], "path") && !strcmp(toks[1], "add")) {
+            fputs(first_path ? "" : ",", stdout);
+            print_json_str(toks[2]);
+            first_path = 0;
+        }
+    }
     fputs("],\"raw\":", stdout);
     size_t raw_cap = 16;
     for (size_t i = 0; i < ll.count; i++)
@@ -1304,6 +1403,8 @@ static int dispatch_cli(int argc, char **argv, int depth)
         return cmd_kstat(argc - 1, argv + 1);
     if (!strcmp(argv[0], "map"))
         return cmd_map(argc - 1, argv + 1);
+    if (!strcmp(argv[0], "path"))
+        return cmd_path(argc - 1, argv + 1);
     if (!strcmp(argv[0], "priority"))
         return cmd_priority(argc - 1, argv + 1);
     if (!strcmp(argv[0], "sym"))
@@ -1321,7 +1422,7 @@ static void usage(const char *prog)
         "Usage: %s [--save] <command> [args]\n"
         "Commands:\n"
         "  status [--json]\n"
-        "  feat <enable|disable|set> <mount|kstat|map|cmdline|uname|symbols|avc|priority|all|0xNN>\n"
+        "  feat <enable|disable|set> <mount|kstat|map|path|cmdline|uname|symbols|avc|priority|all|0xNNN>\n"
         "  uidmode <non_su|exclude>\n"
         "  cmdline <green | set <string...>>\n"
         "  uname <clear | set <release> [version]>\n"
@@ -1331,6 +1432,7 @@ static void usage(const char *prog)
         "        [--blocks N] [--blksize N] [--mnt-id N] [--f-type V] [--f-flags V]\n"
         "  kstat clear\n"
         "  map <add [--inode|--substr] <path_or_substr> | del <pat> | clear>\n"
+        "  path <add <pathname> | del <pathname> | list [--json] | clear>\n"
         "  priority <set|add> <uid_or_pkg ...> | priority list [--json] | priority clear\n"
         "  sym <add <prefix> | reset | clear>\n"
         "  avc <reset | target <scontext> | add <sensitive_scontext>>\n"
