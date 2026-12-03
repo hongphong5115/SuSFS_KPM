@@ -7,7 +7,7 @@ KPM_NAME("SuSFS");
 KPM_VERSION("1.2");
 KPM_LICENSE("GPL v2");
 KPM_AUTHOR("Antigravity, hongphong5115");
-KPM_DESCRIPTION("SuSFS rebuild for KPM.");
+KPM_DESCRIPTION("SuSFS rebuild for KPM");
 
 static uint32_t g_feature_mask = SUSFS_FEAT_DEFAULT_MASK;
 static uint32_t g_hooked_mask = 0;
